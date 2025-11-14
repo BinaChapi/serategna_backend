@@ -1,0 +1,341 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql" // or "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ------------------------
+//  ENUMS
+// ------------------------
+enum Role {
+  client
+  worker
+  admin
+}
+
+enum JobStatus {
+  pending
+  assigned
+  in_progress
+  completed
+  cancelled
+}
+
+enum PaymentStatus {
+  pending
+  completed
+  failed
+  refunded
+}
+
+enum PaymentMethod {
+  cash
+  card
+  wallet
+}
+
+enum NotificationType {
+  in_app
+  push
+  email
+}
+
+// ------------------------
+//  USER MODULE
+// ------------------------
+model User {
+  id              Int       @id @default(autoincrement())
+  fullName        String
+  email           String    @unique
+  phoneNumber     String?
+  passwordHash    String
+  profilePhotoUrl String?
+  role            Role      @default(client)
+  isActive        Boolean   @default(true)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  lastLogin       DateTime?
+  address         String?
+  latitude        Float?
+  longitude       Float?
+
+  // Relationships
+  sessions         Session[]
+  worker           Worker?
+  jobs             Job[]           @relation("ClientJobs")
+  reviews          Review[]        @relation("ClientReviews")
+  notifications    Notification[]
+  messagesSent     Message[]       @relation("SentMessages")
+  messagesReceived Message[]       @relation("ReceivedMessages")
+  wallet           Wallet?
+  favorites        Favorite[]
+  passwordResets   PasswordReset[]
+  paymentsMade     Payment[]       @relation("Payer") // payments as payer
+  conversations    Conversation[]
+
+  @@index([email])
+}
+
+// ------------------------
+//  AUTH MODULE
+// ------------------------
+model Session {
+  id         Int      @id @default(autoincrement())
+  user       User     @relation(fields: [userId], references: [id])
+  userId     Int
+  token      String
+  deviceInfo String?
+  ipAddress  String?
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+}
+
+model PasswordReset {
+  id         Int      @id @default(autoincrement())
+  user       User     @relation(fields: [userId], references: [id])
+  userId     Int
+  resetToken String
+  isUsed     Boolean  @default(false)
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+}
+
+// ------------------------
+//  WORKER MODULE
+// ------------------------
+model Worker {
+  id                  Int      @id @default(autoincrement())
+  user                User     @relation(fields: [userId], references: [id])
+  userId              Int      @unique
+  skill               Skill    @relation(fields: [skillId], references: [id])
+  skillId             Int
+  about               String?
+  experienceYears     Int?
+  hourlyRate          Float?
+  latitude            Float?
+  longitude           Float?
+  isVerified          Boolean  @default(false)
+  isPublic            Boolean  @default(false)
+  certificateUrl      String?
+  nationalIdUrl       String?
+  profileCompleteness Int?
+  createdAt           DateTime @default(now())
+  avgRating           Float?   @default(0)
+  totalReviews        Int?     @default(0)
+  updatedAt           DateTime @updatedAt
+
+  certificates     WorkerCertificate[]
+  jobs             Job[]                @relation("WorkerJobs")
+  reviews          Review[]             @relation("WorkerReviews")
+  availability     WorkerAvailability[]
+  paymentsReceived Payment[]            @relation("Payee") // payments received
+  conversations    Conversation[]
+  favorites        Favorite[]
+}
+
+// ------------------------
+//  SKILLS MODULE
+// ------------------------
+model Skill {
+  id          Int            @id @default(autoincrement())
+  name        String         @unique // ✅ make name unique
+  description String?
+  category    SkillCategory? @relation(fields: [categoryId], references: [id])
+  categoryId  Int?
+  iconUrl     String?
+  workers     Worker[]
+  jobs        Job[]
+}
+
+model SkillCategory {
+  id          Int     @id @default(autoincrement())
+  name        String  @unique // ✅ make name unique
+  description String?
+  iconUrl     String?
+  skills      Skill[]
+}
+
+// ------------------------
+//  WORKER CERTIFICATES
+// ------------------------
+model WorkerCertificate {
+  id                 Int       @id @default(autoincrement())
+  worker             Worker    @relation(fields: [workerId], references: [id])
+  workerId           Int
+  certificateTitle   String
+  issuedBy           String?
+  issueDate          DateTime?
+  expiryDate         DateTime?
+  certificateFileUrl String?
+  isVerified         Boolean   @default(false)
+  createdAt          DateTime  @default(now())
+}
+
+// ------------------------
+//  JOBS MODULE
+// ------------------------
+model Job {
+  id              Int       @id @default(autoincrement())
+  client          User      @relation("ClientJobs", fields: [clientId], references: [id])
+  clientId        Int
+  worker          Worker?   @relation("WorkerJobs", fields: [workerId], references: [id])
+  workerId        Int?
+  skill           Skill     @relation(fields: [skillId], references: [id])
+  skillId         Int
+  title           String
+  description     String?
+  locationAddress String?
+  latitude        Float?
+  longitude       Float?
+  priceEstimate   Float?
+  status          JobStatus @default(pending)
+  scheduledDate   DateTime?
+  completedAt     DateTime?
+  createdAt       DateTime  @default(now())
+
+  photos   JobPhoto[]
+  reviews  Review[]
+  payments Payment[]
+}
+
+// ------------------------
+//  JOB PHOTOS
+// ------------------------
+model JobPhoto {
+  id         Int      @id @default(autoincrement())
+  job        Job      @relation(fields: [jobId], references: [id])
+  jobId      Int
+  photoUrl   String
+  caption    String?
+  uploadedAt DateTime @default(now())
+}
+
+// ------------------------
+//  REVIEWS MODULE
+// ------------------------
+model Review {
+  id        Int      @id @default(autoincrement())
+  jobId     Int?
+  job       Job?     @relation(fields: [jobId], references: [id]) // ✅ Add this line
+  worker    Worker   @relation("WorkerReviews", fields: [workerId], references: [id])
+  workerId  Int
+  client    User     @relation("ClientReviews", fields: [clientId], references: [id])
+  clientId  Int
+  rating    Int
+  comment   String?
+  createdAt DateTime @default(now())
+}
+
+// ------------------------
+//  PAYMENTS MODULE
+// ------------------------
+model Payment {
+  id             Int           @id @default(autoincrement())
+  job            Job           @relation(fields: [jobId], references: [id])
+  jobId          Int
+  payer          User          @relation("Payer", fields: [payerId], references: [id])
+  payerId        Int
+  payee          Worker        @relation("Payee", fields: [payeeId], references: [id])
+  payeeId        Int
+  amount         Float
+  method         PaymentMethod
+  paymentStatus  PaymentStatus @default(pending)
+  transactionRef String?
+  createdAt      DateTime      @default(now())
+}
+
+// ------------------------
+//  WALLET & TRANSACTIONS
+// ------------------------
+model Wallet {
+  id           Int           @id @default(autoincrement())
+  user         User          @relation(fields: [userId], references: [id])
+  userId       Int           @unique
+  balance      Float         @default(0)
+  lastUpdated  DateTime      @updatedAt
+  transactions Transaction[]
+}
+
+model Transaction {
+  id          Int      @id @default(autoincrement())
+  wallet      Wallet   @relation(fields: [walletId], references: [id])
+  walletId    Int
+  type        String
+  amount      Float
+  reference   String?
+  description String?
+  createdAt   DateTime @default(now())
+}
+
+// ------------------------
+//  CHAT MODULE
+// ------------------------
+model Conversation {
+  id          Int       @id @default(autoincrement())
+  client      User      @relation(fields: [clientId], references: [id])
+  clientId    Int
+  worker      Worker    @relation(fields: [workerId], references: [id])
+  workerId    Int
+  lastMessage String?
+  updatedAt   DateTime  @updatedAt
+  messages    Message[]
+}
+
+model Message {
+  id             Int          @id @default(autoincrement())
+  conversation   Conversation @relation(fields: [conversationId], references: [id])
+  conversationId Int
+  sender         User         @relation("SentMessages", fields: [senderId], references: [id])
+  senderId       Int
+  receiver       User         @relation("ReceivedMessages", fields: [receiverId], references: [id])
+  receiverId     Int
+  messageText    String?
+  messageType    String? // text, image, file
+  mediaUrl       String?
+  isRead         Boolean      @default(false)
+  createdAt      DateTime     @default(now())
+}
+
+// ------------------------
+//  NOTIFICATIONS MODULE
+// ------------------------
+model Notification {
+  id            Int              @id @default(autoincrement())
+  user          User             @relation(fields: [userId], references: [id])
+  userId        Int
+  type          NotificationType
+  title         String?
+  message       String
+  relatedEntity String?
+  relatedId     Int?
+  isRead        Boolean          @default(false)
+  createdAt     DateTime         @default(now())
+}
+
+// ------------------------
+//  FAVORITES & HISTORY
+// ------------------------
+model Favorite {
+  id        Int      @id @default(autoincrement())
+  user      User     @relation(fields: [userId], references: [id])
+  userId    Int
+  worker    Worker   @relation(fields: [workerId], references: [id])
+  workerId  Int
+  createdAt DateTime @default(now())
+}
+
+// ------------------------
+//  WORKER AVAILABILITY
+// ------------------------
+model WorkerAvailability {
+  id          Int     @id @default(autoincrement())
+  worker      Worker  @relation(fields: [workerId], references: [id])
+  workerId    Int
+  dayOfWeek   Int // 0 = Sunday, 6 = Saturday
+  startTime   String
+  endTime     String
+  isAvailable Boolean @default(true)
+}
